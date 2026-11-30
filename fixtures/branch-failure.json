@@ -1,0 +1,9 @@
+{
+  "volume": "claim-a",
+  "base_version": "v1",
+  "base_blocks": {"0": "boot", "1": "before", "2": "stable"},
+  "branch": "left",
+  "writes": [
+    {"seq": 2, "event_id": "l-gap", "block": 1, "op": "write", "value": "late"}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "merge_id": "merge-normal",
+  "volume": "claim-a",
+  "left_branch": "left",
+  "right_branch": "right",
+  "mode": "auto",
+  "setup_branches": [
+    {
+      "volume": "claim-a", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before", "2": "stable"},
+      "branch": "left",
+      "writes": [
+        {"seq": 1, "event_id": "l-1", "block": 1, "value": "left"},
+        {"seq": 2, "event_id": "l-2", "block": 3, "value": "shared"}
+      ]
+    },
+    {
+      "volume": "claim-a", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before", "2": "stable"},
+      "branch": "right",
+      "writes": [
+        {"seq": 1, "event_id": "r-1", "block": 2, "value": "right"},
+        {"seq": 2, "event_id": "r-2", "block": 3, "value": "shared"}
+      ]
+    }
+  ]
+}

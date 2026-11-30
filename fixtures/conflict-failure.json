@@ -1,0 +1,21 @@
+{
+  "merge_id": "merge-conflict",
+  "volume": "claim-b",
+  "left_branch": "left",
+  "right_branch": "right",
+  "mode": "auto",
+  "setup_branches": [
+    {
+      "volume": "claim-b", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before"},
+      "branch": "left",
+      "writes": [{"seq": 1, "event_id": "l-1", "block": 1, "value": "left"}]
+    },
+    {
+      "volume": "claim-b", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before"},
+      "branch": "right",
+      "writes": [{"seq": 1, "event_id": "r-1", "block": 1, "value": "right"}]
+    }
+  ]
+}
