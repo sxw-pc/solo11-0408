@@ -63,6 +63,31 @@ CREATE TABLE IF NOT EXISTS evidence (
   object_id TEXT NOT NULL, input_digest TEXT NOT NULL,
   decision TEXT NOT NULL, reason TEXT NOT NULL, detail_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS base_block_entries (
+  volume TEXT NOT NULL, version TEXT NOT NULL, block INTEGER NOT NULL,
+  value TEXT NOT NULL, PRIMARY KEY(volume, version, block)
+);
+CREATE TABLE IF NOT EXISTS segment_runs (
+  run_id TEXT PRIMARY KEY, volume TEXT NOT NULL, branch TEXT NOT NULL,
+  base_version TEXT NOT NULL, head_digest TEXT NOT NULL,
+  events_total INTEGER NOT NULL, events_done INTEGER NOT NULL,
+  state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS segment_states (
+  run_id TEXT NOT NULL, block INTEGER NOT NULL, seq INTEGER NOT NULL,
+  op TEXT NOT NULL, value TEXT, PRIMARY KEY(run_id, block)
+);
+CREATE TABLE IF NOT EXISTS merge_runs (
+  merge_id TEXT NOT NULL, source_digest TEXT NOT NULL,
+  left_run TEXT NOT NULL, right_run TEXT NOT NULL,
+  base_version TEXT NOT NULL, blocks_scanned INTEGER NOT NULL,
+  conflicts INTEGER NOT NULL, result_digest TEXT, state TEXT NOT NULL,
+  PRIMARY KEY(merge_id, source_digest)
+);
+CREATE TABLE IF NOT EXISTS merge_segments (
+  merge_id TEXT NOT NULL, source_digest TEXT NOT NULL, block TEXT NOT NULL,
+  value TEXT NOT NULL, PRIMARY KEY(merge_id, source_digest, block)
+);
 """
 
 

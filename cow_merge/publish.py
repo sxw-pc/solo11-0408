@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
+from .branch import ensure_base_entries
 from .conflict import recompute
 from .store import canonical, digest, record, report, row, transaction
 
@@ -67,6 +68,8 @@ def publish(db: sqlite3.Connection, request: dict[str, Any]) -> dict:
                                " state='mountable'",
                                (volume, candidate_version, merge_id,
                                 canonical(current["blocks"]), result_digest))
+                    ensure_base_entries(db, volume, candidate_version,
+                                        blocks=current["blocks"])
                     decision, reason = "published", "candidate atomically published"
         else:
             decision = current["state"] if current else decision

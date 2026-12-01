@@ -2,52 +2,120 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
-from typing import Any
+from typing import Any, Iterator
 
 from .store import canonical, clean_blocks, digest, record, report, row, transaction
 
 
-def base_blocks(db: sqlite3.Connection, volume: str, version: str) -> dict[str, str]:
-    base = row(db, "SELECT blocks_json,state FROM base_versions WHERE volume=? AND version=?",
+def require_mountable_base(db: sqlite3.Connection, volume: str, version: str) -> None:
+    """Validate base mountability without decoding the block dictionary."""
+    base = row(db, "SELECT state FROM base_versions WHERE volume=? AND version=?",
                (volume, version))
     if base:
         if base["state"] != "mountable":
             raise ValueError("base version is not mountable")
-        return json.loads(base["blocks_json"])
-    published = row(db, "SELECT blocks_json,state FROM published_versions"
+        return
+    published = row(db, "SELECT state FROM published_versions"
                     " WHERE volume=? AND version=?", (volume, version))
     if published and published["state"] == "mountable":
-        return json.loads(published["blocks_json"])
+        return
     raise ValueError("unknown or rolled-back base version")
 
 
-def events(db: sqlite3.Connection, volume: str, branch: str) -> list[dict]:
-    return [dict(item) for item in db.execute(
+def base_blocks(db: sqlite3.Connection, volume: str, version: str) -> dict[str, str]:
+    require_mountable_base(db, volume, version)
+    base = row(db, "SELECT blocks_json FROM base_versions WHERE volume=? AND version=?",
+               (volume, version))
+    if base:
+        return json.loads(base["blocks_json"])
+    published = row(db, "SELECT blocks_json FROM published_versions"
+                    " WHERE volume=? AND version=?", (volume, version))
+    return json.loads(published["blocks_json"])
+
+
+def ensure_base_entries(db: sqlite3.Connection, volume: str, version: str,
+                        blocks: dict[str, str] | None = None) -> None:
+    """Index a base version's blocks for lazy bounded readers.
+
+    Write paths pass the block dictionary they already hold; the decode
+    fallback only runs for databases written before the index existed.
+    Must be called inside a transaction.
+    """
+    found = db.execute("SELECT 1 FROM base_block_entries WHERE volume=? AND version=?"
+                       " LIMIT 1", (volume, version)).fetchone()
+    if found:
+        return
+    if blocks is None:
+        blocks = base_blocks(db, volume, version)
+    db.executemany(
+        "INSERT OR IGNORE INTO base_block_entries(volume,version,block,value)"
+        " VALUES (?,?,?,?)",
+        [(volume, version, int(key), value) for key, value in blocks.items()])
+
+
+def iter_events(db: sqlite3.Connection, volume: str, branch: str) -> Iterator[dict]:
+    """Lazy cursor over the ordered event history; one row decoded at a time."""
+    cursor = db.execute(
         "SELECT seq,event_id,block,value,op,request_digest FROM branch_events"
-        " WHERE volume=? AND branch=? ORDER BY seq", (volume, branch))]
+        " WHERE volume=? AND branch=? ORDER BY seq", (volume, branch))
+    for item in cursor:
+        yield dict(item)
+
+
+def events(db: sqlite3.Connection, volume: str, branch: str) -> list[dict]:
+    return list(iter_events(db, volume, branch))
 
 
 def branch_snapshot(db: sqlite3.Connection, volume: str, branch: str) -> dict:
     head = row(db, "SELECT * FROM branch_heads WHERE volume=? AND branch=?", (volume, branch))
     if not head or head["state"] != "ready":
         raise ValueError(f"branch {branch} is not ready")
-    blocks = base_blocks(db, volume, head["base_version"])
-    for event in events(db, volume, branch):
+    # Decode the base exactly once: inherit always returns to the original
+    # base value, never to a temporary materialized value, so replaying a
+    # long history no longer re-decodes the base per inherit event.
+    base = base_blocks(db, volume, head["base_version"])
+    blocks = dict(base)
+    all_events = events(db, volume, branch)
+    for event in all_events:
         key = str(event["block"])
         if event["op"] == "write":
             blocks[key] = event["value"]
         elif event["op"] == "remove":
             blocks.pop(key, None)
         elif event["op"] == "inherit":
-            blocks = dict(blocks)
-            base = base_blocks(db, volume, head["base_version"])
             if key in base:
                 blocks[key] = base[key]
             else:
                 blocks.pop(key, None)
-    return {"head": head, "blocks": blocks, "events": events(db, volume, branch)}
+    return {"head": head, "blocks": blocks, "events": all_events}
+
+
+def _head_digest(db: sqlite3.Connection, volume: str, branch: str,
+                 version: str) -> tuple[str, int]:
+    """Stream the head digest over the event cursor.
+
+    Byte-identical to ``digest({"base": version, "events": [...]})`` but the
+    full event list is never materialized for long histories.
+    """
+    hasher = hashlib.sha256()
+    hasher.update(b'{"base":')
+    hasher.update(json.dumps(version, ensure_ascii=False).encode("utf-8"))
+    hasher.update(b',"events":[')
+    count = 0
+    cursor = db.execute(
+        "SELECT seq,block,op,value FROM branch_events"
+        " WHERE volume=? AND branch=? ORDER BY seq", (volume, branch))
+    for seq, block, op, value in cursor:
+        if count:
+            hasher.update(b",")
+        hasher.update(json.dumps([seq, block, op, value], ensure_ascii=False,
+                                 separators=(",", ":")).encode("utf-8"))
+        count += 1
+    hasher.update(b"]}")
+    return hasher.hexdigest(), count
 
 
 def register(db: sqlite3.Connection, request: dict[str, Any]) -> dict:
@@ -72,10 +140,15 @@ def register(db: sqlite3.Connection, request: dict[str, Any]) -> dict:
             else:
                 db.execute("INSERT INTO base_versions(volume,version,blocks_json) VALUES (?,?,?)",
                            (volume, version, canonical(base_input)))
+                ensure_base_entries(db, volume, version, blocks=base_input)
         elif base and json.loads(base["blocks_json"]) != base_input and "base_blocks" in request:
             decision, reason = "rejected", "base version content differs"
         elif published and published["state"] != "mountable":
             decision, reason = "rejected", "base version is rolled back"
+        if base:
+            ensure_base_entries(db, volume, version)
+        elif published and published["state"] == "mountable":
+            ensure_base_entries(db, volume, version)
         head = row(db, "SELECT * FROM branch_heads WHERE volume=? AND branch=?",
                    (volume, branch))
         if head and head["base_version"] != version:
@@ -120,15 +193,13 @@ def register(db: sqlite3.Connection, request: dict[str, Any]) -> dict:
                 db.execute("INSERT INTO branch_events"
                            "(volume,branch,seq,event_id,block,value,op,request_digest)"
                            " VALUES (?,?,?,?,?,?,?,?)", entry)
-            all_events = events(db, volume, branch)
-            head_hash = digest({"base": version, "events": [
-                (e["seq"], e["block"], e["op"], e["value"]) for e in all_events]})
+            head_hash, event_count = _head_digest(db, volume, branch, version)
             db.execute("INSERT INTO branch_heads"
                        "(volume,branch,base_version,seq,head_digest,state)"
                        " VALUES (?,?,?,?,?,'ready')"
                        " ON CONFLICT(volume,branch) DO UPDATE SET"
                        " seq=excluded.seq,head_digest=excluded.head_digest,state='ready'",
-                       (volume, branch, version, len(all_events), head_hash))
+                       (volume, branch, version, event_count, head_hash))
         evidence_id = record(db, "branch", object_id, request, decision, reason,
                              {"base_version": version, "events_added": len(prepared)
                               if decision == "accepted" else 0})
