@@ -63,6 +63,43 @@ CREATE TABLE IF NOT EXISTS evidence (
   object_id TEXT NOT NULL, input_digest TEXT NOT NULL,
   decision TEXT NOT NULL, reason TEXT NOT NULL, detail_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS replica_log (
+  replica TEXT NOT NULL, seq INTEGER NOT NULL, message_id TEXT NOT NULL,
+  kind TEXT NOT NULL, decision_id TEXT, logical_id TEXT,
+  payload_digest TEXT NOT NULL, payload_json TEXT NOT NULL,
+  outcome TEXT NOT NULL, detail_json TEXT NOT NULL,
+  PRIMARY KEY(replica, seq), UNIQUE(replica, message_id)
+);
+CREATE TABLE IF NOT EXISTS replica_decisions (
+  replica TEXT NOT NULL, decision_id TEXT NOT NULL, kind TEXT NOT NULL,
+  logical_id TEXT NOT NULL, volume TEXT NOT NULL, version TEXT NOT NULL,
+  merge_id TEXT NOT NULL, result_digest TEXT NOT NULL,
+  payload_json TEXT NOT NULL, term INTEGER NOT NULL, state TEXT NOT NULL,
+  quorum_json TEXT NOT NULL, reason TEXT NOT NULL,
+  PRIMARY KEY(replica, decision_id)
+);
+CREATE INDEX IF NOT EXISTS replica_decisions_logical
+  ON replica_decisions(replica, logical_id, kind, state);
+CREATE TABLE IF NOT EXISTS replica_versions (
+  replica TEXT NOT NULL, volume TEXT NOT NULL, version TEXT NOT NULL,
+  merge_id TEXT NOT NULL, decision_id TEXT NOT NULL,
+  blocks_json TEXT NOT NULL, content_digest TEXT NOT NULL,
+  state TEXT NOT NULL, reason TEXT NOT NULL,
+  PRIMARY KEY(replica, volume, version)
+);
+CREATE TABLE IF NOT EXISTS replica_mounts (
+  replica TEXT NOT NULL, volume TEXT NOT NULL, version TEXT NOT NULL,
+  content_digest TEXT NOT NULL, decision_id TEXT NOT NULL,
+  PRIMARY KEY(replica, volume, version)
+);
+CREATE TABLE IF NOT EXISTS coordinator_decisions (
+  decision_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL, kind TEXT NOT NULL,
+  volume TEXT NOT NULL, version TEXT NOT NULL, merge_id TEXT NOT NULL,
+  result_digest TEXT NOT NULL, payload_json TEXT NOT NULL,
+  state TEXT NOT NULL, term INTEGER NOT NULL,
+  prepared_acks_json TEXT NOT NULL, committed_acks_json TEXT NOT NULL,
+  reason TEXT NOT NULL
+);
 """
 
 

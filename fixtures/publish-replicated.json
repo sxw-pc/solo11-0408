@@ -1,0 +1,25 @@
+{
+  "merge_id": "merge-publish",
+  "candidate_version": "v2",
+  "setup_branches": [
+    {
+      "volume": "claim-c", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before", "2": "stable"},
+      "branch": "left",
+      "writes": [{"seq": 1, "event_id": "l-1", "block": 1, "value": "left"}]
+    },
+    {
+      "volume": "claim-c", "base_version": "v1",
+      "base_blocks": {"0": "boot", "1": "before", "2": "stable"},
+      "branch": "right",
+      "writes": [{"seq": 1, "event_id": "r-1", "block": 2, "value": "right"}]
+    }
+  ],
+  "setup_contract": {
+    "merge_id": "merge-publish",
+    "volume": "claim-c",
+    "left_branch": "left",
+    "right_branch": "right",
+    "mode": "auto"
+  }
+}

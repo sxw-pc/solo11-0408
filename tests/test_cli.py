@@ -60,6 +60,41 @@ class CLITests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_replicated_publish_mount_inspect_audit_and_rollback(self):
+        published = self.run_cli("publish-replicated", "publish-replicated.json")
+        self.assertEqual(published["decision"], "published")
+        self.assertEqual(sorted(published["prepared_acks"]), ["r1", "r2", "r3"])
+        mounted = self.run_cli("mount-replicated", "mount-replicated.json")
+        self.assertEqual(mounted["decision"], "mountable")
+        self.assertEqual(sorted(mounted["mountable_replicas"]), ["r1", "r2", "r3"])
+        inspected = self.run_cli("inspect-replicated", "inspect-replicated.json")
+        self.assertEqual(inspected["replica"], "r2")
+        self.assertEqual(inspected["decision"], "mountable")
+        self.assertEqual(inspected["blocks"],
+                         {"0": "boot", "1": "left", "2": "right"})
+        audited = self.run_cli("audit-replicated", "audit-replicated.json")
+        self.assertEqual(audited["decision"], "verified")
+        self.assertTrue(audited["mount"]["checks"]["mounted_content_matches"])
+        self.assertEqual(self.run_cli("rollback-replicated",
+                                      "rollback-replicated.json")["decision"],
+                         "rolled_back")
+        self.assertEqual(self.run_cli("inspect-replicated",
+                                      "inspect-replicated.json")["decision"],
+                         "unavailable")
+        import sqlite3
+        for name in ("r1", "r2", "r3"):
+            replica = sqlite3.connect(Path(self.tmp.name) / "state-replicas"
+                                      / f"{name}.sqlite")
+            try:
+                self.assertEqual(replica.execute(
+                    "SELECT state FROM replica_decisions").fetchone()[0],
+                    "rolled_back")
+                self.assertEqual(replica.execute(
+                    "SELECT state FROM replica_versions").fetchone()[0],
+                    "rolled_back")
+            finally:
+                replica.close()
+
 
 if __name__ == "__main__":
     unittest.main()
